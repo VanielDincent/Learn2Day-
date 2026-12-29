@@ -22,14 +22,26 @@ const errorHelp = {
   UnboundLocalError: 'A name is used before it has a value inside the function. Give it a starting value first.',
   OSError: 'This page can’t ask for typed input. Store the value under a name instead.',
   EOFError: 'This page can’t ask for typed input. Store the value under a name instead.',
+  TypeScript: 'TypeScript found a problem, so it didn’t run the program. Compare the types in its message.',
   SQL: 'The database couldn’t follow that. Check the table and column names, and the order of the clauses.'
 };
 
 // Some messages deserve a more specific explanation than their error type gives.
 const errorPhrases = [
-  [/constant variable/, 'A const can’t be given a new value. Use let for a value that changes.'],
-  [/is not a function/, 'Something is being called that isn’t a function. Check the name before the brackets.'],
+  [/constant variable|because it is a constant/, 'A const can’t be given a new value. Use let for a value that changes.'],
+  [/is not a function|is not callable/, 'Something is being called that isn’t a function. Check the name before the brackets.'],
   [/NoneType/, 'One of those values is None. A function without return gives None.'],
+  [/implicitly has an 'any' type/, 'TypeScript doesn’t know what that can hold. Add a colon and a type after the name, like n: number.'],
+  [/^score.*Cannot find name/, 'TypeScript doesn’t know that name. Check the spelling, and that the line creating it comes first.'],
+  [/does not exist on type/, 'That value has nothing by that name. Check the spelling after the dot.'],
+  [/Property '.*' is missing/, 'The object is missing something its type asks for.'],
+  [/Expected \d.* arguments?/, 'The function was given too many or too few values. Count what its brackets ask for.'],
+  [/^score.*Argument of type/, 'The function was given the wrong type of value. Check what its brackets ask for.'],
+  [/^score.*must return a value|lacks ending return/, 'The function promised to give something back. Check that it returns a value.'],
+  [/is not assignable to type/, 'The value doesn’t match the type that was promised. Change whichever one is wrong.'],
+  [/^score.* expected\./, 'It couldn’t be read. Look for a missing bracket, quote, colon or equals sign.'],
+  [/Unterminated string/, 'Some text is missing its closing quote.'],
+  [/of (undefined|null)\b/, 'Something there has no value yet, so it can’t be used. Check what the name before the dot holds.'],
   [/too much text/, 'It printed thousands of characters. Look for a loop that repeats too often.']
 ];
 const explainError = ({ type, text }) => (errorPhrases.find(([pattern]) => pattern.test(text)) || [])[1] || errorHelp[type] || 'The message on my screen says what went wrong.';
@@ -405,12 +417,12 @@ const stepKinds = {
         if (button.disabled) return;
         const ticket = ++runTicket;
         const source = input.value;
-        const needsPython = item.lang !== 'javascript' && !runner.loaded;
+        const fetching = runner.needsDownload(item.lang) && runner.download(item.lang);
         button.disabled = true;
-        button.textContent = needsPython ? 'Loading Python' : 'Running';
+        button.textContent = fetching ? 'Loading ' + fetching.name : 'Running';
         draw();
         robotScreen('');
-        robotSays(needsPython ? 'Fetching Python for you. It’s a one-time download of about 6 MB.' : 'Running it now.', 'think');
+        robotSays(fetching ? 'Fetching ' + fetching.name + ' for you. It’s a one-time download of about ' + fetching.size + '.' : 'Running it now.', 'think');
         let result;
         try {
           result = await runner.run({ ...item, source });
@@ -424,7 +436,7 @@ const stepKinds = {
       }
       function report(result, source) {
         if (result.unavailable) {
-          robotSays('Python didn’t load. Check your internet connection, then press ' + label + ' again.', 'oops');
+          robotSays(runner.download(item.lang).name + ' didn’t load. Check your internet connection, then press ' + label + ' again.', 'oops');
           return;
         }
         if (result.timedOut) {
@@ -548,7 +560,8 @@ function showStep(next, moveFocus = true) {
   if (moveFocus) app.querySelector('h1').focus({ preventScroll: true });
 }
 function openLesson() {
-  // Start fetching Python early so it is usually ready by the first coding step.
-  if (lessonPlan().steps.some(({ kind, lang }) => kind === 'code' && lang !== 'javascript')) runner.warm().catch(() => {});
+  // Start fetching the language early so it is usually ready by the first coding step.
+  const code = lessonPlan().steps.find(({ kind }) => kind === 'code');
+  if (code) runner.warm(code.lang).catch(() => {});
   showStep(furthestStep());
 }

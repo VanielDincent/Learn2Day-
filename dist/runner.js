@@ -1,7 +1,14 @@
 // Runs learner code for real: Python and SQL through Pyodide, JavaScript natively.
 // Everything runs in background workers, so a program that never ends can be stopped.
 const PYODIDE_URL = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/';
+// The last TypeScript release whose compiler is written in JavaScript. Version 7 can't run in a browser.
+const TYPESCRIPT_URL = 'https://cdn.jsdelivr.net/npm/typescript@6.0.3/lib/';
+// Descriptions of what's built into JavaScript, so TypeScript knows about arrays, maps and the rest.
+const TYPESCRIPT_LIBS = ['es5', 'decorators', 'decorators.legacy', 'es2015.core', 'es2015.collection', 'es2015.generator', 'es2015.iterable', 'es2015.promise',
+  'es2015.symbol', 'es2015.symbol.wellknown', 'es2016.array.include', 'es2017.object', 'es2017.string', 'es2019.array', 'es2019.object', 'es2019.string',
+  'es2021.string', 'es2022.array', 'es2022.error', 'es2022.object', 'es2022.string', 'es2023.array'];
 const RUN_LIMIT_MS = 5000;
+const CHECK_LIMIT_MS = 20000;
 
 // Each run returns output, an error if there was one, and facts that lessons can check.
 const pythonHarness = `
@@ -140,7 +147,79 @@ function startWorker(source, options) {
   return worker;
 }
 
-const runner = (() => {
+// Checks types with the real TypeScript compiler, then hands back JavaScript to run.
+// This function's source becomes a worker script, so it can only use its arguments.
+function typescriptWorker(base, libNames) {
+  const libs = new Map();
+  let options;
+  const ready = (async () => {
+    importScripts(base + 'typescript.js');
+    options = {
+      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, strict: true, sourceMap: true, types: [],
+      lib: libNames.map(name => 'lib.' + name + '.d.ts')
+    };
+    const texts = await Promise.all(options.lib.map(async file => {
+      const response = await fetch(base + file);
+      if (!response.ok) throw new Error(file + ' did not load');
+      return ['/' + file, await response.text()];
+    }));
+    texts.push(['/page.d.ts', 'interface Console { log(...values: any[]): void }\ndeclare var console: Console;']);
+    for (const [name, text] of texts) libs.set(name, ts.createSourceFile(name, text, options.target));
+    // The first check is the slowest, so do one before the learner needs it.
+    compile('const warm: number = 1;');
+  })();
+  ready.then(() => postMessage({ ready: true }), error => postMessage({ failed: String(error) }));
+
+  function compile(source) {
+    const file = ts.createSourceFile('/score.ts', source, options.target, true);
+    const written = {};
+    const program = ts.createProgram(['/page.d.ts', '/score.ts'], options, {
+      getSourceFile: name => name === '/score.ts' ? file : libs.get(name),
+      fileExists: name => name === '/score.ts' || libs.has(name),
+      readFile: () => undefined,
+      writeFile: (name, text) => { written[name.endsWith('.map') ? 'map' : 'js'] = text; },
+      getDefaultLibFileName: () => '/lib.es5.d.ts',
+      getDefaultLibLocation: () => '/',
+      getCurrentDirectory: () => '/',
+      getCanonicalFileName: name => name,
+      useCaseSensitiveFileNames: () => true,
+      getNewLine: () => '\n'
+    });
+    let problems = program.getSyntacticDiagnostics(file);
+    if (!problems.length) problems = program.getSemanticDiagnostics(file);
+    if (problems.length) {
+      const lineOf = problem => file.getLineAndCharacterOfPosition(problem.start ?? 0);
+      const text = problems.slice(0, 3).map(problem => {
+        const { line, character } = lineOf(problem);
+        return 'score.ts(' + (line + 1) + ',' + (character + 1) + '): error TS' + problem.code + ': ' + ts.flattenDiagnosticMessageText(problem.messageText, '\n');
+      });
+      return { error: { type: 'TypeScript', text: text.join('\n'), line: lineOf(problems[0]).line + 1 } };
+    }
+    // The type of each top-level name, for lessons to check.
+    const checker = program.getTypeChecker();
+    const types = {};
+    for (const statement of file.statements) {
+      for (const node of statement.declarationList?.declarations ?? [statement]) {
+        if (node.name && ts.isIdentifier(node.name)) types[node.name.text] = checker.typeToString(checker.getTypeAtLocation(node.name));
+      }
+    }
+    program.emit(file);
+    // Which line of TypeScript each line of JavaScript came from.
+    const lines = [];
+    for (const { generatedLine, sourceLine } of ts.decodeMappings(JSON.parse(written.map).mappings)) {
+      if (sourceLine !== undefined) lines[generatedLine] ??= sourceLine + 1;
+    }
+    return { js: written.js, types, lines };
+  }
+  onmessage = async ({ data }) => {
+    await ready;
+    postMessage({ result: compile(JSON.parse(data).source) });
+  };
+}
+const typescriptWorkerSource = '(' + typescriptWorker + ')(' + JSON.stringify(TYPESCRIPT_URL) + ',' + JSON.stringify(TYPESCRIPT_LIBS) + ')';
+
+// A worker that downloads a language once and then answers one job at a time.
+function createEngine(source, options) {
   let worker = null;
   let ready = null;
   let loaded = false;
@@ -151,25 +230,44 @@ const runner = (() => {
     ready = null;
     loaded = false;
   }
-
-  // Starts downloading Python. Safe to call more than once.
+  // Starts the download. Safe to call more than once.
   function warm() {
     ready ??= new Promise((resolve, reject) => {
-      worker = startWorker(pythonWorkerSource, { type: 'module' });
+      worker = startWorker(source, options);
       worker.onmessage = ({ data }) => data.ready ? resolve() : reject(new Error(data.failed));
-      worker.onerror = event => reject(new Error(event.message || 'The Python worker could not start.'));
+      worker.onerror = event => reject(new Error(event.message || 'The worker could not start.'));
     }).then(() => { loaded = true; }, error => { reset(); throw error; });
     return ready;
   }
-
-  async function runInPython(job) {
+  // Resolves with the worker's result, or null if it took too long.
+  async function ask(job, limit) {
     await warm();
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { reset(); resolve({ timedOut: true }); }, RUN_LIMIT_MS);
+      const timer = setTimeout(() => { reset(); resolve(null); }, limit);
       worker.onmessage = ({ data }) => { clearTimeout(timer); resolve(data.result); };
       worker.onerror = event => { clearTimeout(timer); reset(); reject(new Error(event.message)); };
       worker.postMessage(JSON.stringify(job));
     });
+  }
+  return { warm, ask, get loaded() { return loaded; } };
+}
+
+const runner = (() => {
+  const python = { name: 'Python', size: '6 MB', engine: createEngine(pythonWorkerSource, { type: 'module' }) };
+  const typescript = { name: 'TypeScript', size: '2 MB', engine: createEngine(typescriptWorkerSource) };
+  const downloads = { python, sql: python, typescript };
+
+  async function runInPython(job) {
+    return await python.engine.ask(job, RUN_LIMIT_MS) ?? { timedOut: true };
+  }
+
+  async function runInTypeScript({ source, probes, watch }) {
+    const compiled = await typescript.engine.ask({ source }, CHECK_LIMIT_MS);
+    if (!compiled) throw new Error('The type check did not finish.');
+    if (compiled.error) return { error: compiled.error, output: '', values: {}, probes: {} };
+    const result = await runInJavaScript({ source: compiled.js, setup: '', probes, watch });
+    if (result.error?.line) result.error.line = compiled.lines[result.error.line - 1] ?? null;
+    return { ...result, types: compiled.types };
   }
 
   // The learner's code becomes the worker's own script, so the page never needs eval.
@@ -202,12 +300,18 @@ const runner = (() => {
     });
   }
 
-  // Resolves with the result, or {timedOut: true}. Rejects only if Python cannot be downloaded.
+  // Resolves with the result, or {timedOut: true}. Rejects only if a download fails.
   function run({ lang, source, setup = '', probes = [], watch = [] }) {
-    return lang === 'javascript'
-      ? runInJavaScript({ source, setup, probes, watch })
-      : runInPython({ lang, source, setup, probes });
+    if (lang === 'javascript') return runInJavaScript({ source, setup, probes, watch });
+    if (lang === 'typescript') return runInTypeScript({ source, probes, watch });
+    return runInPython({ lang, source, setup, probes });
   }
 
-  return { warm, run, get loaded() { return loaded; } };
+  return {
+    run,
+    // Starts a language's download early. JavaScript is built into the browser, so it needs none.
+    warm: async lang => { await downloads[lang]?.engine.warm(); },
+    download: lang => downloads[lang],
+    needsDownload: lang => Boolean(downloads[lang]) && !downloads[lang].engine.loaded
+  };
 })();
