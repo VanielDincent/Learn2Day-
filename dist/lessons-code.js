@@ -307,13 +307,13 @@ const lessonPlans = {
   },
 
   102: {
-    goal: 'Read types the way TypeScript does',
-    done: 'You can think like a type checker',
-    learned: [['`: number`', 'says what a name is allowed to hold'], ['`tsc`', 'checks types before the program ever runs'], ['`node score.js`', 'runs the JavaScript that TypeScript wrote for you']],
+    goal: 'Write your first TypeScript program',
+    done: 'You wrote a TypeScript program',
+    learned: [['`: number`', 'says what a name is allowed to hold'], ['`(n: number): number`', 'says what a function takes and what it gives back'], ['type error', 'a broken promise, found before the program runs']],
     steps: [
       {
         kind: 'walk', lang: 'typescript', title: 'JavaScript with labels', text: 'TypeScript is JavaScript plus types. The types catch mistakes before anyone runs the program.',
-        code: 'const points: number = 8;\nconst bonus: number = 2;\nconsole.log(points + bonus);', says: 'I can’t check types in here, so in this lesson you’ll be the type checker.',
+        code: 'const points: number = 8;\nconst bonus: number = 2;\nconsole.log(points + bonus);', says: 'Watch this one, then you’ll write your own.',
         intro: 'Look at the part after each colon.',
         stages: [
           [1, '`: number` is a promise. `points` will only ever hold a number.', { points: 8 }],
@@ -331,15 +331,32 @@ const lessonPlans = {
         ]
       },
       {
+        kind: 'code', lang: 'typescript', title: 'Let TypeScript catch it', text: 'The bonus is in quotes. JavaScript would join them and print 82. Run it to see what TypeScript does instead, then fix the bonus.',
+        start: 'const points: number = 8;\nconst bonus: number = "2";\nconsole.log(points + bonus);', solution: 'const points: number = 8;\nconst bonus: number = 2;\nconsole.log(points + bonus);',
+        checks: [
+          { text: 'Keep `: number` on both names', ok: r => r.types.points === 'number' && r.types.bonus === 'number', tip: 'Keep points and bonus, both with : number. That’s the promise TypeScript checks.' },
+          { text: 'Print 10', ok: r => r.output === '10', tip: 'It should print 10, which is 8 plus 2.' }
+        ],
+        hints: ['The message says a string was given where a number was promised. Which value on line 2 is a string?', 'Quotes make it text. Take them away and 2 is a number.'],
+        win: 'It stopped the mistake before a single line ran. That’s the point of types.'
+      },
+      {
         kind: 'ask', title: 'What will it print?', text: 'This function promises to take a number and give a number back.',
         show: { lang: 'typescript', code: 'function double(n: number): number {\n  return n * 2;\n}\n\nconsole.log(double(4) + 1);' },
         accept: ['9'], hints: [[/^10$/, 'The 1 is added after double has finished, not before.'], [/^8$/, 'That’s double(4). There’s one more thing to add.'], [/^81$/, 'double gives back a number, so + adds.']],
         miss: 'Work out double(4) first, then add 1.', win: 'Yes. double(4) is 8, plus 1 is 9.'
       },
       {
-        kind: 'order', title: 'From file to output', text: 'Browsers and most tools run JavaScript, so TypeScript is translated first. Put the steps in order.',
-        items: [['Write the program in `score.ts`', 'You need a program before anything can check it.'], ['Run `npx tsc score.ts`', 'Next you ask TypeScript to look at the file.'], ['TypeScript checks the types and writes `score.js`', 'What does the tsc command produce?'], ['Run `node score.js`', 'Now there’s a JavaScript file to run.'], ['The program prints 10', 'Output comes last.']],
-        reveal: '10', win: 'Check, translate, run. That’s the TypeScript routine.'
+        kind: 'code', lang: 'typescript', title: 'Add the promises', text: 'This function works in JavaScript, but TypeScript wants to know what it takes. Run it, then add the types, including the one it gives back.',
+        start: 'function addBonus(points, bonus) {\n  return points + bonus;\n}\n\nconsole.log(addBonus(8, 5));', solution: 'function addBonus(points: number, bonus: number): number {\n  return points + bonus;\n}\n\nconsole.log(addBonus(8, 5));',
+        probes: ['addBonus(2, 3)'],
+        checks: [
+          { text: 'Take two numbers', ok: r => /^\(\w+: number, \w+: number\) =>/.test(r.types.addBonus), tip: 'addBonus should take two values, each marked : number.' },
+          { text: 'Promise to give back a number', ok: r => /\)\s*:\s*number\s*(\{|=>)/.test(r.source), tip: 'One promise left. The type of the result goes after the closing bracket.' },
+          { text: 'Print 13', ok: r => r.output === '13' && r.gives('addBonus(2, 3)', 5), tip: 'Return points plus bonus, so 8 and 5 print 13.' }
+        ],
+        hints: ['Inside the brackets, types go after each name, just like `const points: number`.', 'The result’s type goes between the closing bracket and the curly one: `function double(n: number): number {`'],
+        win: 'Now nobody can hand it text by mistake. TypeScript would stop them first.'
       }
     ]
   },
