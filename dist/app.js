@@ -36,8 +36,13 @@ function loadTopics() {
       topic[key] = typeof entry[key] === 'string' ? entry[key] : '';
     }
     topic.practice = {};
-    for (const key of ['points','bonus','prediction','draft','step0','step1','step2','step3']) {
-      if (typeof entry.practice?.[key] === 'string') topic.practice[key] = entry.practice[key];
+    for (const [key, value] of Object.entries(entry.practice || {})) {
+      if (typeof value === 'string' && /^(draft|lessonStep|lessonPassed|(code|answer)\d)$/.test(key)) topic.practice[key] = value;
+    }
+    // Drafts written before the topic had a full lesson move into its notes.
+    if (lessonPlans[id] && topic.practice.draft) {
+      topic.notes = [topic.notes, topic.practice.draft].filter(Boolean).join('\n\n');
+      delete topic.practice.draft;
     }
     byId.set(id, topic);
   }
@@ -47,24 +52,241 @@ function loadTopics() {
   return Array.from(byId.values());
 }
 let topics = loadTopics();
-const pages=['Dashboard','Learning paths','Topic library','Notes & snippets','Project portfolio','Progress'],navIcons=['grid','path','book','note','case','chart'],areaIcons=['code','shield','screen'];
-const icons={grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',path:'M5 5h10a4 4 0 0 1 0 8H9a3 3 0 0 0 0 6h10',book:'M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1z M12 5v15',note:'M5 3h14v18H5z M8 8h8 M8 12h8',case:'M3 7h18v13H3z M8 7V4h8v3 M3 12q9 5 18 0',chart:'M4 20V14 M10 20V9 M16 20V4',code:'m8 7-5 5 5 5 m8-10 5 5-5 5 m-3-13-3 20',shield:'m12 2 8 3v6q0 6-8 11-8-5-8-11V5z',screen:'M2 4h20v13H2z M12 17v4 M7 21h10'};
-const icon=k=>'<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>',esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),persist=()=>localStorage.setItem('l2d-topics',JSON.stringify(topics));
-let page=0,area='',kind='',status='';const app=document.querySelector('#app'),dlg=document.querySelector('dialog');
-function go(p,a='',s=''){page=p;area=a;kind='';status=s;render();window.scrollTo(0,0)}
-function row(t){return '<button class="row" data-study="'+t.id+'"><span class="badge tone'+t.a+'">'+icon(areaIcons[t.a])+'</span><span><strong>'+esc(t.title)+'</strong><span class="meta">'+types[t.t]+' · '+levels[t.level]+'</span></span><span class="right meta">'+states[t.status]+'</span></button>'}
-function cards(){return '<div class="grid">'+areas.map((name,i)=>{let ts=topics.filter(t=>t.a===i),n=ts.filter(t=>t.status===3).length;return '<button class="tile" data-page="2" data-area="'+i+'"><span class="badge tone'+i+'">'+icon(areaIcons[i])+'</span><h3>'+name+'</h3><div class="line meta"><span>'+ts.length+' topics</span><span>'+n+'/'+ts.length+' understood</span></div><div class="track"><b style="width:'+100*n/(ts.length||1)+'%"></b></div></button>'}).join('')+'</div>'}
-function progress(){let done=topics.filter(t=>t.status===3).length,p=Math.round(100*done/(topics.length||1));return '<div class="panel progress"><small>OVERALL MASTERY</small><strong>'+p+'%</strong><div class="track"><b style="width:'+p+'%"></b></div>'+levels.map((l,i)=>{let ts=topics.filter(t=>t.level===i);return '<div class="line"><span>'+l+'</span><span>'+ts.filter(t=>t.status===3).length+' / '+ts.length+'</span></div>'}).join('')+'</div>'}
-function opts(arr,val){return arr.map((v,i)=>'<option value="'+i+'" '+(String(i)===String(val)?'selected':'')+'>'+v+'</option>').join('')}
-function render(){document.querySelector('aside').dataset.room=String(page);document.querySelector('nav').innerHTML=pages.map((n,i)=>'<button class="'+(i===page?'active':'')+'" data-page="'+i+'">'+icon(navIcons[i])+n+'</button>').join('');current.textContent=pages[page];let titles=['Learning dashboard','Learning paths','Topic library','Notes & snippets','Project portfolio','Learning progress'],subs=['Choose a lab, test a prediction, or return to a topic you saved.','Choose a skill area to explore its topics.','Explore concepts, practice skills, and update your learning path.','Revisit the notes and code saved during your sessions.','Build and document projects that demonstrate your skills.','Track your understanding from beginner to intermediate.'];let html='<div class="heading"><div><h1>'+titles[page]+'</h1><p>'+subs[page]+'</p></div><button class="btn outline" data-edit>＋ Add topic</button></div>';let t=topics.find(t=>t.status===1)||topics.find(t=>t.status!==3)||topics[0];
-if(page===0){html+='<div class="hero"><h2>'+esc(t.title)+'</h2><p>'+areas[t.a]+' &nbsp;·&nbsp; '+levels[t.level]+'</p><button class="btn" data-study="'+t.id+'">'+(t.status?'Resume topic':'Start learning')+'</button></div><div class="bar"><h2>Learning paths</h2><button class="link" data-page="1">View paths</button></div>'+cards()+'<div class="lower"><div><div class="bar"><h2>Practice queue</h2><button class="link" data-page="2">View library</button></div><div class="panel">'+(topics.filter(t=>t.t>0&&t.status!==3).slice(0,3).map(row).join('')||'<p>All practice complete.</p>')+'</div></div><div><div class="bar"><h2>Your progress</h2></div>'+progress()+'</div></div>'}
-if(page===0)html='<div>'+html.replace('<div class="bar"><h2>Learning paths', '<div class="bar"><h2>Course roadmap</h2><button class="btn outline" data-page="1">Explore languages &amp; courses</button></div><p>Start with Programming I and choose your first language.</p><div class="bar"><h2>Learning paths')+'</div>';
-if(page===1)html+=roadmap()+cards();if(page===5)html+=progress()+'<div class="bar"><h2>Needs review</h2></div>'+(topics.filter(t=>t.status===2).map(row).join('')||'<p>No topics flagged for review.</p>');
-if([2,3,4].includes(page)){html+='<div class="filters">'+[['Skill area',areas,area,'area'],...(page===2?[['Content type',types,kind,'kind']]:[]),['Status',states,status,'status']].map(([label,arr,val,key])=>'<select aria-label="'+label+'" data-filter="'+key+'"><option value="">All '+label.toLowerCase()+'s</option>'+opts(arr,val)+'</select>').join('')+'</div>';let ts=topics.filter(t=>(area===''||t.a==area)&&(kind===''||t.t==kind)&&(status===''||t.status==status)&&(page!==4||t.t===4)&&(page!==3||t.notes||t.code));html+=ts.map(t=>row(t)+(page===3?'<div class="detail"><p>'+esc(t.notes)+'</p><pre style="white-space:pre-wrap">'+esc(t.code)+'</pre></div>':'')).join('')||(page===3?'<p class="empty">Open a topic and save a note or code example to start your notebook.</p>':'<p class="empty">No matching topics.</p>')}app.innerHTML=html}
-function modal(body){dlg.innerHTML=body;if(!dlg.open)dlg.showModal()}
-function topbar(title){return '<div class="line"><h2>'+esc(title)+'</h2><button aria-label="Close" class="close" data-close>×</button></div>'}
-function study(id){let t=topics.find(t=>t.id===id);modal(topbar(t.title)+'<p>'+areas[t.a]+' · '+types[t.t]+'</p><div class="detail"><small>CONCEPT</small><p>'+esc(t.concept)+'</p></div>'+practicePanel(t)+optionalEditor(t)+'<div class="detail"><small>TRY IT YOURSELF</small><p>'+esc(t.task)+'</p></div><details><summary>Show a hint</summary><p>'+esc(t.hint)+'</p></details><form id="session"><label>Notes & reflection<textarea name="notes" placeholder="What did you try? What changed?">'+esc(t.notes)+'</textarea></label><label>Code example<textarea name="code" spellcheck="false" placeholder="Save a snippet or lab output">'+esc(t.code)+'</textarea></label><label>Understanding<select name="status">'+opts(states,t.status)+'</select></label><div class="actions"><button class="btn">Save session</button><button type="button" class="outline btn" id="editTopic">Edit topic</button></div></form>');function save(){let f=new FormData(session);Object.assign(t,{notes:f.get('notes'),code:f.get('code'),status:+f.get('status')});persist();render()}session.onsubmit=e=>{e.preventDefault();save();dlg.close()};editTopic.onclick=()=>{save();edit(t)}}
-function edit(t){const entry=t||{a:+area||0,t:page===4?4:0,level:0};modal(topbar(t?'Edit topic':'Add topic')+'<form id="editor"><label>Topic title<input required maxlength="100" name="title" value="'+esc(entry.title)+'"></label>'+[['Skill area','a',areas],['Content type','t',types],['Level','level',levels]].map(([l,k,arr])=>'<label>'+l+'<select name="'+k+'">'+opts(arr,entry[k])+'</select></label>').join('')+[['Concept','concept'],['Practice prompt','task'],['Hint','hint']].map(([l,k])=>'<label>'+l+'<textarea required name="'+k+'">'+esc(entry[k])+'</textarea></label>').join('')+'<button class="btn">Save topic</button></form>');editor.onsubmit=e=>{e.preventDefault();let f=Object.fromEntries(new FormData(editor));for(let k of ['a','t','level'])f[k]=+f[k];if(t)Object.assign(t,f);else topics.push({...f,id:Date.now(),status:0,notes:'',code:''});persist();dlg.close();go(2,f.a)}}
+const pages = ['Dashboard', 'Learning paths', 'Topic library', 'Notes & snippets', 'Project portfolio', 'Progress'];
+const shortNames = ['Home', 'Paths', 'Library', 'Notes', 'Projects', 'Progress'];
+const routes = ['dashboard', 'paths', 'library', 'notes', 'portfolio', 'progress'];
+const subtitles = ['', 'Start with one language, then work down the course roadmap.', 'Every topic in one place.', 'Notes and programs from your lessons are kept here.', 'Bigger pieces of work that show what you can do.', 'Each dot is a topic. It lights up when you understand it.'];
+const pathNotes = ['Write programs, trace them and find the bugs.', 'Decide who gets in, and read what the logs say.', 'Work out why the network, laptop or printer won’t behave.'];
+const navIcons = ['grid', 'path', 'book', 'note', 'case', 'chart'];
+const areaIcons = ['code', 'shield', 'screen'];
+const icons = {grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',path:'M5 5h10a4 4 0 0 1 0 8H9a3 3 0 0 0 0 6h10',book:'M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1z M12 5v15',note:'M5 3h14v18H5z M8 8h8 M8 12h8',case:'M3 7h18v13H3z M8 7V4h8v3 M3 12q9 5 18 0',chart:'M4 20V14 M10 20V9 M16 20V4',code:'m8 7-5 5 5 5 m8-10 5 5-5 5 m-3-13-3 20',shield:'m12 2 8 3v6q0 6-8 11-8-5-8-11V5z',screen:'M2 4h20v13H2z M12 17v4 M7 21h10',check:'m5 12 5 5 9-11',back:'M19 12H5 m6-6-6 6 6 6',up:'M12 19V5 m-6 6 6-6 6 6',down:'M12 5v14 m-6-6 6 6 6-6'};
+const icon = k => '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + icons[k] + '"/></svg>';
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const persist = () => localStorage.setItem('l2d-topics', JSON.stringify(topics));
+const app = document.querySelector('#app');
+const dlg = document.querySelector('dialog');
+
+/* Where you are. The address records the page, filters and open lesson, so Back and refresh work. */
+
+let page = 0;
+let area = '';
+let kind = '';
+let status = '';
+let openId = 0;
+let opener = '';
+const slugs = new Map([...starterTopics, ...curriculumTopics].map(topic =>
+  [topic.id, topic.title.toLowerCase().replace('#', 'sharp').replace('++', 'plusplus').replace(/[^a-z0-9]+/g, '-')]));
+
+function routeHash() {
+  if (lesson) return '#/lesson/' + slugs.get(lesson);
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({ area, kind, status, topic: openId || '' })) {
+    if (value !== '') params.set(key, value);
+  }
+  const query = params.toString();
+  return '#/' + routes[page] + (query ? '?' + query : '');
+}
+function readRoute() {
+  const [path, query] = location.hash.replace(/^#\/?/, '').split('?');
+  const [name, slug] = path.split('/');
+  const params = new URLSearchParams(query);
+  const pick = (key, labels) => /^\d$/.test(params.get(key)) && labels[params.get(key)] ? params.get(key) : '';
+  lesson = name === 'lesson' ? [...slugs.keys()].find(id => slugs.get(id) === slug) || 0 : 0;
+  page = Math.max(0, routes.indexOf(name));
+  area = pick('area', areas);
+  kind = pick('kind', types);
+  status = pick('status', states);
+  openId = Number(params.get('topic')) || 0;
+}
+// Draws whatever the address says. Used on load and for the browser's Back and Forward buttons.
+function showRoute() {
+  readRoute();
+  if (lesson) { if (dlg.open) dlg.close(); render(); return; }
+  const topic = topics.find(t => t.id === openId && !lessonPlans[t.id]);
+  if (!topic) openId = 0;
+  render();
+  if (topic) study(topic);
+  else if (history.state?.dialog === 'add') edit();
+  else {
+    if (dlg.open) dlg.close();
+    if (opener) app.querySelector(opener)?.focus({ preventScroll: true });
+    opener = '';
+  }
+}
+function go(p, a = '') {
+  page = p; area = a; kind = ''; status = ''; openId = 0; lesson = 0; opener = '';
+  visit(null);
+  render();
+  window.scrollTo(0, 0);
+}
+// Adds the current place to the browser history. A finished dialog is replaced, not kept.
+function visit(state) {
+  const hash = routeHash();
+  if (history.state?.dialog && !state?.dialog) history.replaceState(state, '', hash);
+  else if (hash !== location.hash || state?.dialog) history.pushState(state, '', hash);
+}
+function openTopic(id) {
+  if (lessonPlans[id]) {
+    // Moving on to the next lesson keeps one history entry, so Back still leaves the lessons.
+    const fromLesson = Boolean(lesson);
+    lesson = id; openId = 0; opener = '[data-study="' + id + '"]';
+    if (fromLesson) history.replaceState(history.state, '', routeHash());
+    else visit({ inApp: true });
+    render();
+    return;
+  }
+  openId = id;
+  opener = '[data-study="' + id + '"]';
+  visit({ dialog: 'topic' });
+  study(topics.find(topic => topic.id === id));
+}
+function addTopic() {
+  opener = '[data-edit]';
+  visit({ dialog: 'add' });
+  edit();
+}
+
+/* Pages */
+
+const builtInTopic = id => id in lessonPlans;
+const activeLesson = topic => topic.status === 1 && builtInTopic(topic.id);
+const understood = list => list.filter(topic => topic.status === 3).length;
+function lessonKind(id) {
+  if (!builtInTopic(id)) return 'Your own topic';
+  const code = lessonPlans[id].steps.find(item => item.kind === 'code');
+  return code ? 'Write ' + languageNames[code.lang] : 'Interactive';
+}
+function row(t, note) {
+  const total = builtInTopic(t.id) ? lessonPlans[t.id].steps.length : 0;
+  const state = activeLesson(t) && furthestStep(t.id) ? 'Step ' + (furthestStep(t.id) + 1) + ' of ' + (total + 1) : states[t.status];
+  return '<button class="row tone' + t.a + '" data-study="' + t.id + '"><span class="badge">' + icon(areaIcons[t.a]) + '</span><span class="row-text"><strong>' + esc(t.title) + '</strong><span class="meta"><span>' + esc(note || lessonKind(t.id)) + '</span><span>' + levels[t.level] + '</span></span></span><span class="state state' + t.status + '">' + state + '</span></button>';
+}
+function dots(list) {
+  return '<span class="dots" aria-hidden="true">' + list.map(topic => '<i class="state' + topic.status + '"></i>').join('') + '</span>';
+}
+function cards() {
+  return '<div class="paths">' + areas.map((name, i) => {
+    const list = topics.filter(topic => topic.a === i);
+    return '<button class="path tone' + i + '" data-page="2" data-area="' + i + '"><span class="badge">' + icon(areaIcons[i]) + '</span><strong>' + name + '</strong><span class="path-note">' + pathNotes[i] + '</span>' + dots(list) + '<span class="path-count">' + understood(list) + ' of ' + list.length + ' understood</span></button>';
+  }).join('') + '</div>';
+}
+// Each tile shows how that language prints, which is the first thing you learn in it.
+const printStyles = ['print(10)', 'console.log(10)', 'let x: number', 'println(10)', 'WriteLine(10)', 'SELECT 10', 'cout << 10'];
+function languageTiles() {
+  return '<div class="languages">' + languages.map(([name], i) => {
+    const topic = topics.find(t => t.id === 100 + i);
+    const real = lessonPlans[100 + i].steps.some(item => item.kind === 'code');
+    return '<button class="language' + (real ? ' runs' : '') + '" data-study="' + (100 + i) + '"><code>' + esc(printStyles[i]) + '</code><strong>' + name + '</strong><span class="meta">' + (topic.status === 3 ? 'Understood' : topic.status === 1 ? 'In progress' : real ? 'Runs right here' : 'Read and predict') + '</span></button>';
+  }).join('') + '</div>';
+}
+function progress() {
+  const done = understood(topics);
+  return '<div class="progress"><p class="big"><b>' + done + '</b> of ' + topics.length + ' topics understood</p>' +
+    areas.map((name, i) => { const list = topics.filter(topic => topic.a === i); return '<div class="progress-row tone' + i + '"><strong>' + name + '</strong>' + dots(list) + '<span class="meta">' + understood(list) + ' of ' + list.length + '</span></div>'; }).join('') + '</div>';
+}
+function opts(arr, val) {
+  return arr.map((v, i) => '<option value="' + i + '"' + (String(i) === String(val) ? ' selected' : '') + '>' + v + '</option>').join('');
+}
+function dashboard() {
+  const python = topics.find(topic => topic.id === 100);
+  const current = topics.find(activeLesson) || (python.status === 3 ? topics.find(topic => builtInTopic(topic.id) && topic.status !== 3) : python);
+  const queue = topics.filter(topic => builtInTopic(topic.id) && topic.status !== 3 && topic !== current && topic.id < 100).slice(0, 4);
+  let hero;
+  if (current) {
+    const at = furthestStep(current.id);
+    const total = lessonPlans[current.id].steps.length + 1;
+    hero = '<h1>' + esc(lessonPlans[current.id].goal) + '</h1><p>' + (current.status === 1 && at ? 'You’re on step ' + (at + 1) + ' of ' + total + ' in ' + esc(current.title) + '.' : lessonKind(current.id).startsWith('Write') ? 'Real code, running right here in your browser. There’s nothing to install.' : total + ' short steps, with feedback on every answer.') + '</p><button class="btn big" data-study="' + current.id + '">' + (current.status === 1 ? 'Continue lesson' : 'Start lesson') + '</button>';
+  } else {
+    hero = '<h1>You’ve understood every topic</h1><p>Go back to any lesson, or add a topic of your own.</p><button class="btn big" data-page="2">Open the library</button>';
+  }
+  return '<div class="hero"><div class="hero-text">' + hero + '</div>' + robot({ decorative: true, mood: 'happy', extra: greeted ? '' : 'greets', shows: '<span class="typed">print("hello, world")</span>\n<span class="answer">hello, world</span>' }) + '</div>' +
+    '<div class="bar"><h2>Pick a language</h2><button class="link" data-page="1">See the full roadmap</button></div>' + languageTiles() +
+    '<div class="bar"><h2>Learning paths</h2><button class="link" data-page="5">' + understood(topics) + ' of ' + topics.length + ' understood</button></div>' + cards() +
+    (queue.length ? '<div class="bar"><h2>Up next</h2><button class="link" data-page="2">Open the library</button></div><div class="rows">' + queue.map(topic => row(topic)).join('') + '</div>' : '');
+}
+function listPage() {
+  const filters = [['Skill area', areas, area, 'area', 'skill areas'], ...(page === 2 ? [['Content type', types, kind, 'kind', 'content types']] : []), ['Status', states, status, 'status', 'statuses']];
+  const list = topics.filter(t => (area === '' || t.a == area) && (kind === '' || t.t == kind) && (status === '' || t.status == status) && (page !== 4 || t.t === 4) && (page !== 3 || t.notes || t.code));
+  const empty = page === 3 && area === '' && status === '' ? 'Nothing here yet. Finish a coding lesson or write a note, and it will show up.' : 'No topics match those filters.';
+  return '<div class="filters">' + filters.map(([label, labels, value, key, plural]) => '<select aria-label="' + label + '" data-filter="' + key + '"><option value="">All ' + plural + '</option>' + opts(labels, value) + '</select>').join('') + '</div><div class="rows">' +
+    (list.map(t => row(t) + (page === 3 ? '<div class="saved">' + (t.notes ? '<p>' + esc(t.notes) + '</p>' : '') + (t.code ? '<pre>' + esc(t.code) + '</pre>' : '') + '</div>' : '')).join('') || '<p class="empty">' + empty + '</p>') + '</div>';
+}
+function roadmap() {
+  const entry = (id, note) => row(topics.find(t => t.id === id), note);
+  return '<div class="actions path-actions"><a class="btn outline" href="#programming-i">Programming I</a><button class="btn outline" data-study="5">First cybersecurity lesson</button><button class="btn outline" data-study="9">First IT lesson</button></div>' +
+    '<div class="bar" id="programming-i"><h2>Programming I</h2><span class="meta">CSCI 1010 / 1011</span></div>' + languageTiles() +
+    [2, 3, 4].map(stage => '<div class="bar"><h2>' + ['Build fluency', 'Apply foundations', 'Advanced practice'][stage - 2] + '</h2></div><div class="rows">' + courses.map(([rank, num, name], i) => rank === stage ? entry(200 + i, name + ', ' + num) : '').join('') + '</div>').join('') +
+    '<div class="bar"><h2>Browse by skill area</h2></div>' + cards();
+}
+let greeted = false;
+function render() {
+  document.body.classList.toggle('in-lesson', Boolean(lesson));
+  document.title = (lesson ? topics.find(t => t.id === lesson).title : pages[page]) + ' | Learn2Day!';
+  if (lesson) { openLesson(); return; }
+  document.querySelector('aside').dataset.room = String(page);
+  document.querySelector('nav').innerHTML = pages.map((name, i) => '<button' + (i === page ? ' class="active" aria-current="page"' : '') + ' data-page="' + i + '">' + icon(navIcons[i]) + '<span class="long">' + name + '</span><span class="short">' + shortNames[i] + '</span></button>').join('');
+  if (page === 0) {
+    app.innerHTML = dashboard();
+    greeted = true;
+    return;
+  }
+  const review = topics.filter(t => t.status === 2);
+  app.innerHTML = '<div class="heading"><div><h1>' + pages[page] + '</h1><p>' + subtitles[page] + '</p></div>' + (page === 2 || page === 4 ? '<button class="btn outline" data-edit>Add topic</button>' : '') + '</div>' +
+    (page === 1 ? roadmap() : page === 5 ? progress() + '<div class="bar"><h2>To review</h2></div><div class="rows">' + (review.map(t => row(t)).join('') || '<p class="empty">Nothing to review. You can set a reminder at the end of any lesson.</p>') + '</div>' : listPage());
+}
+
+/* Topics that learners add themselves open in a dialog. */
+
+function modal(body) {
+  dlg.innerHTML = body;
+  if (!dlg.open) dlg.showModal();
+}
+function topbar(title) {
+  return '<div class="line"><h2>' + esc(title) + '</h2><button aria-label="Close" class="close" data-close>×</button></div>';
+}
+function study(t) {
+  modal(topbar(t.title) + '<div class="detail"><p>' + esc(t.concept) + '</p></div>' + practicePanel(t) + '<form id="session"><label>Notes<textarea name="notes" placeholder="What did you try? What changed?">' + esc(t.notes) + '</textarea></label><label>Code<textarea name="code" spellcheck="false" placeholder="Keep a program or its output here">' + esc(t.code) + '</textarea></label><label>Understanding<select name="status">' + opts(states, t.status) + '</select></label><p class="meta">Everything here saves as you type.</p><div class="actions"><button class="btn">Done</button><button type="button" class="btn outline" id="editTopic">Edit topic</button><button type="button" class="btn outline" id="deleteTopic">Delete topic</button></div></form>');
+  session.oninput = () => {
+    const form = new FormData(session);
+    Object.assign(t, { notes: form.get('notes'), code: form.get('code'), status: Number(form.get('status')) });
+    persist();
+  };
+  session.onsubmit = event => { event.preventDefault(); dlg.close(); };
+  editTopic.onclick = () => edit(t);
+  deleteTopic.onclick = () => askToDelete(t);
+}
+function askToDelete(t) {
+  modal(topbar('Delete this topic?') + '<p>“' + esc(t.title) + '” and its notes, code and practice will be removed from this browser. You can’t undo this.</p><div class="actions"><button class="btn" id="keepTopic">Keep topic</button><button class="btn outline" id="confirmDelete">Delete topic</button></div>');
+  keepTopic.focus();
+  keepTopic.onclick = () => study(t);
+  confirmDelete.onclick = () => {
+    topics = topics.filter(topic => topic !== t);
+    persist();
+    dlg.close();
+  };
+}
+function edit(t) {
+  const entry = t || { a: Number(area) || 0, t: page === 4 ? 4 : 0, level: 0 };
+  modal(topbar(t ? 'Edit topic' : 'Add topic') + '<form id="editor"><label>Topic title<input required maxlength="100" name="title" value="' + esc(entry.title) + '"></label>' + [['Skill area', 'a', areas], ['Content type', 't', types], ['Level', 'level', levels]].map(([label, key, labels]) => '<label>' + label + '<select name="' + key + '">' + opts(labels, entry[key]) + '</select></label>').join('') + [['Concept', 'concept'], ['Practice prompt', 'task'], ['Hint', 'hint']].map(([label, key]) => '<label>' + label + '<textarea required name="' + key + '">' + esc(entry[key]) + '</textarea></label>').join('') + '<button class="btn">Save topic</button></form>');
+  editor.onsubmit = event => {
+    event.preventDefault();
+    const form = Object.fromEntries(new FormData(editor));
+    for (const key of ['a', 't', 'level']) form[key] = Number(form[key]);
+    if (t) {
+      Object.assign(t, form);
+      persist();
+      dlg.close();
+      return;
+    }
+    topics.push({ ...form, id: Date.now(), status: 0, notes: '', code: '' });
+    persist();
+    dlg.close();
+    go(2, String(form.a));
+  };
+}
+
+/* Guides for practising in VS Code */
+
 const workshop = {
   5:['Build an access table','Role = a group of users with shared responsibilities. Permission = an action a role is allowed to perform.','role,view_own_grade,edit_grade\nstudent,yes,no\ninstructor,yes,yes','Create permissions.csv in VS Code. Type the header row and the two sample rows below.','A comma separates columns. Read across the student row to decide whether that role can edit a grade.','Add a guest row. Set both permissions to no. Check that every row has three fields.'],
   6:['Read a fictional audit log','Event = one recorded action. Outcome = its result. A timestamp records when it occurred.','time,user,outcome\n09:00,alex,failed\n09:01,sam,success\n09:02,alex,failed','Create audit.csv and enter the sample events below. Each line after the header represents one event.','Read the outcome column. For each failed event, add one tally beside its user in your notes.','Check your count against the rows. Add a success for Alex. Explain why the failure count stays the same.'],
@@ -112,44 +334,56 @@ function guide(t){
  if(!w&&!l)return '';
  let js=localStorage.getItem('l2d-language')==='JavaScript',lang=js?'JavaScript':'Python',file=js?'practice.js':'practice.py';
  let steps=l?['Open a practice folder in VS Code. With '+(js?'Node.js':'Python 3')+' installed, create '+file+'.','Type the example in order and save the file. '+(js?'console.log(...) displays a value.':'print(...) displays a value.'),l.length===7?l[js?5:4]:l[4],'Open Terminal › New Terminal in the practice folder. Run '+(js?'node practice.js':'python practice.py (or python3 practice.py)')+'.',l.at(-1)]:w.slice(3);
- return '<section class="workshop"><small>GUIDED WORKSHOP</small><h3>'+esc((l||w)[0])+'</h3>'+(l?'<label>Practice language<select data-language-topic="'+t.id+'" >'+['Python','JavaScript'].map(v=>'<option '+(v===lang?'selected':'')+'>'+v+'</option>').join('')+'</select></label>':'')+'<p>'+esc((l||w)[1])+'</p><ol>'+steps.map((s,i)=>'<li>'+esc(s)+(i===(l?1:0)?'<pre><code>'+esc(l?l[js?3:2]:w[2])+'</code></pre>':'')+'</li>').join('')+'</ol></section>';
-}
-
-function roadmap(){
- const link=id=>row(topics.find(t=>t.id===id));
- return '<div class="path-actions actions"><a class="btn" href="#programming-i">Programming I</a><button class="btn outline" data-study="5">Cybersecurity first lab</button><button class="btn outline" data-study="9">IT first lab</button></div><h2>Course roadmap</h2><p>Pick one language for your first pass. The sequence draws on the TV Show Database, Gathering Manager, sorting experiments, Rust statistics exercise, and Maintenance Buddy coursework.</p><div class="bar" id="programming-i"><h2>1 · Programming I</h2><small>CSCI 1010 / 1011</small></div>'+languages.map((_,i)=>link(100+i)).join('')+
- [2,3,4].map(stage=>'<div class="bar"><h2>'+stage+' · '+['Build fluency','Apply foundations','Advanced practice'][stage-2]+'</h2></div>'+courses.map(([rank,num,name],i)=>rank===stage?'<p>'+esc(num+' · '+name)+'</p>'+link(200+i):'').join('')).join('')+'<div class="bar"><h2>Browse by skill area</h2></div>';
+ return '<section class="workshop"><h3>'+esc((l||w)[0])+'</h3>'+(l?'<label>Practice language<select data-language-topic="'+t.id+'" >'+['Python','JavaScript'].map(v=>'<option '+(v===lang?'selected':'')+'>'+v+'</option>').join('')+'</select></label>':'')+'<p>'+esc((l||w)[1])+'</p><ol>'+steps.map((s,i)=>'<li>'+esc(s)+(i===(l?1:0)?'<pre><code>'+esc(l?l[js?3:2]:w[2])+'</code></pre>':'')+'</li>').join('')+'</ol></section>';
 }
 
 document.addEventListener('click', event => {
+  // Links within the page move focus without adding to the browser history.
+  const anchor = event.target.closest('a[href^="#"]');
+  if (anchor) {
+    event.preventDefault();
+    const target = document.querySelector(anchor.getAttribute('href'));
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView();
+    return;
+  }
   const button = event.target.closest('button');
   if (!button) return;
   const data = button.dataset;
   if ('page' in data) go(Number(data.page), data.area ?? '');
-  if ('study' in data) study(Number(data.study));
-  if ('edit' in data) edit();
+  if ('study' in data) openTopic(Number(data.study));
+  if ('edit' in data) addTopic();
   if ('close' in data) dlg.close();
-  if ('score' in data) scoreCheck(button);
-  if ('trace' in data) traceCheck(button);
+  if ('leave' in data) {
+    if (history.state?.inApp) history.back();
+    else go(0);
+  }
 });
-document.addEventListener('change', ({target}) => {
+document.addEventListener('change', ({ target }) => {
   if (target.hasAttribute('data-language-topic')) {
     localStorage.setItem('l2d-language', target.value);
     const topic = topics.find(item => item.id === Number(target.dataset.languageTopic));
     target.closest('section').outerHTML = guide(topic);
   }
   if (!target.hasAttribute('data-filter')) return;
-  switch (target.dataset.filter) {
-    case 'area': area = target.value; break;
-    case 'kind': kind = target.value; break;
-    case 'status': status = target.value; break;
-  }
+  const key = target.dataset.filter;
+  if (key === 'area') area = target.value;
+  if (key === 'kind') kind = target.value;
+  if (key === 'status') status = target.value;
+  history.replaceState(history.state, '', routeHash());
   render();
+  app.querySelector('[data-filter="' + key + '"]').focus();
 });
-document.addEventListener('input', ({target}) => {
+document.addEventListener('input', ({ target }) => {
   const panel = target.closest('section.practice');
-  if (!panel || !target.name) return;
-  savePractice(Number(panel.dataset.topic), target.name, target.value);
-  panel.querySelector('output').textContent = '';
+  if (panel && target.name) savePractice(Number(panel.dataset.topic), target.name, target.value);
 });
-render();
+// Closing a dialog steps back over the history entry that opened it.
+dlg.addEventListener('close', () => {
+  if (history.state?.dialog) history.back();
+  else if (openId) { openId = 0; history.replaceState(null, '', routeHash()); showRoute(); }
+});
+window.addEventListener('popstate', showRoute);
+showRoute();
+history.replaceState(history.state, '', routeHash());
